@@ -1,28 +1,76 @@
-# Pun Maker
-Given a phrase, the pun maker will mutate it to produce a close-sounding phrase with different words. 
+# punmaker
 
-After translating the phrase into IPA (International Phonetic Alphabet), it will concatenate all chars into one giant string. Then it randomly partitions the string into separate strings. Next it uses fuzzy string matching to retrieve a close-sounding real word from the American dictionary for each partition.
+Give it an English word or phrase; it returns words and phrases that *sound like* it,
+ranked, so you can build a pun.
 
-## Dependencies
-1. [eng-to-ipa-to-eng](https://github.com/shguan10/eng_to_ipa_to_eng)
-2. edlib
-3. numpy
+```
+ice cream      ->  i scream · i stream · eyes cream · high scream · i scheme
+peer pressure  ->  beer pressure · pill pressure · pair pressure · peer pleasure
+```
 
-## How do I run this sht?
-1. first install the dependencies above. the eng-to-ipa-to-eng library _must_ be installed in the same parent directory of this punmaker directory. For example if you put this in ~/punmaker, then that library should be in ~/eng-to-ipa-to-eng
-2. next make a directory called codes
-3. next run `python tfidf.py` this will generate the tf-idf based encoding for each word in the dictionary
-4. now run `python main.py` and enter any lowercase sentence or phrase. The pun making is random so you will get different results each time.
+The input phrase is phonemized into **one concatenated phone stream** — where the word
+boundaries fell on the way in is thrown away. Re-segmenting that stream into a different
+sequence of real words *is* the algorithm. See [docs/algorithm.md](docs/algorithm.md).
 
-## Specifics for the fuzzy string matching
-The encoding will basically follow the same one in [this paper](https://arxiv.org/pdf/1803.02893.pdf). Given a query string, the algorithm will retrieve the word in the dictionary with the highest cosine similarity of their encodings.
+The 2020 Python prototype (IPA + random partition + tf-idf fuzzy match) is preserved
+unchanged in [`legacy/`](legacy/) — same motivation, different algorithm.
 
-Another approach is to treat each word as a bag of ngrams, and use the tf-idf vector as the word's encoding.
+## Layout
 
-### Generating the dataset
-1. It will assume the strings are already in IPA, not the Latin alphabet.
-2. For some word w, randomly sample a word k with edit distance <= 5 to w. Also randomly sample words with edit distance > 5 to w. These sampled words will be the set of candidate words for the word w.
+| Package | |
+|---|---|
+| `packages/core` | The engine. Pure TypeScript, **zero dependencies, no Node built-ins**, so one build runs in Node and in the browser. Takes the compiled lexicon as bytes and does no I/O itself. This is the thing other projects include. |
+| `packages/data` | Build scripts that download the raw dictionaries and compile them into the binary lexicon artifact. Separate package so `core` has no build-time network dependency. |
+| `bench` | The Node and real-Chrome benchmarks behind [docs/performance.md](docs/performance.md). |
 
-#### TODO
-1. the tf-idf encoder works decently well. the gru encoding does not work. need to figure out why
+There is deliberately **no server package**: the artifact is 13 MB (4.9 MB gzipped) and a
+typical query settles in well under 50 ms in the browser, so the engine ships to the
+client. The numbers are in [docs/performance.md](docs/performance.md).
 
+## Build
+
+```bash
+npm install
+npm run data          # fetch ~35 MB of dictionaries, compile packages/core/lexicon.bin
+npm run build         # tsc -> packages/core/dist
+npm test
+npm run bench         # node bench/bench.mjs
+node bench/browser-bench.mjs   # the same benchmark in headless Chrome
+```
+
+`npm run data` needs network access to `raw.githubusercontent.com`, `norvig.com` and
+`kaikki.org`. The compiled `lexicon.bin` is not checked in; build it once.
+
+## Use
+
+```ts
+import { PunEngine } from '@punmaker/core';
+
+const bytes = await (await fetch('/lexicon.bin')).arrayBuffer();
+const engine = PunEngine.load(bytes);
+
+const { results } = engine.pun('ice cream', {
+  maxCostPerPhone: 0.42,   // the looseness dial
+  k: 40,                   // paths to search for
+  limit: 20,               // ranked results to return
+  requireStressMatch: false,
+  forbidInputWords: false,
+});
+
+for (const r of results) console.log(r.text, r.ipa, r.cost, r.score);
+```
+
+Lower-level pieces are exported too, because they are what another project is likely to
+actually want: `Lexicon`, `Decoder`, `buildCostModel`, `toPhones`, `toIpa`, `toArpa`.
+
+## Data
+
+| Source | | |
+|---|---|---|
+| [CMUdict](https://github.com/cmusphinx/cmudict) | 126,037 words / 135,149 pronunciations | phones, the source of truth |
+| [norvig.com `count_1w`](https://norvig.com/ngrams/) | 333,333 unigram counts | how natural a word is |
+| [norvig.com `count_2w`](https://norvig.com/ngrams/) | 272,139 bigrams kept | how natural a word *sequence* is |
+| [ipa-dict en_US](https://github.com/open-dict-data/ipa-dict) | reference only | see the note in `packages/core/src/phones.ts` |
+
+All matching is over ARPAbet phone ids. IPA is a rendering of that alphabet and is never
+parsed on the hot path.

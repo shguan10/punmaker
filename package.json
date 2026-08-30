@@ -1,0 +1,17 @@
+{
+  "name": "punmaker",
+  "private": true,
+  "type": "module",
+  "workspaces": ["packages/*"],
+  "scripts": {
+    "build": "npm run build -w @punmaker/core",
+    "test": "npm run test -w @punmaker/core",
+    "data": "npm run all -w @punmaker/data",
+    "bench": "npm run bench -w @punmaker/core"
+  },
+  "devDependencies": {
+    "typescript": "^5.9.2",
+    "vitest": "^3.2.4",
+    "@types/node": "^22.15.3"
+  }
+}

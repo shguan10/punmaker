@@ -1,0 +1,59 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>punmaker core — browser benchmark</title>
+<pre id="out">running…</pre>
+<script type="module">
+import { PunEngine } from '/packages/core/dist/index.js';
+import { PHRASES } from '/bench/phrases.mjs';
+
+const out = document.getElementById('out');
+const log = (s) => { out.textContent += s + '\n'; console.log(s); };
+const pct = (xs, p) => xs.slice().sort((a, b) => a - b)[Math.min(xs.length - 1, Math.floor(xs.length * p))];
+
+const params = new URLSearchParams(location.search);
+const REPS = Number(params.get('reps') ?? 15);
+const COST = Number(params.get('cost') ?? 0.42);
+const K = Number(params.get('k') ?? 25);
+
+out.textContent = '';
+const tFetch = performance.now();
+const res = await fetch('/packages/core/lexicon.bin');
+const bytes = await res.arrayBuffer();
+const fetchMs = performance.now() - tFetch;
+
+const tLoad = performance.now();
+const eng = PunEngine.load(bytes);
+const loadMs = performance.now() - tLoad;
+
+log(`ua            ${navigator.userAgent}`);
+log(`artifact      ${(bytes.byteLength / 1e6).toFixed(2)} MB (fetch ${fetchMs.toFixed(0)} ms, localhost — no transfer cost)`);
+log(`load          ${loadMs.toFixed(1)} ms`);
+if (performance.memory) log(`heap          ${(performance.memory.usedJSHeapSize / 1e6).toFixed(1)} MB used`);
+log(`settings      maxCostPerPhone=${COST} k=${K} reps=${REPS}\n`);
+log('  m  median   p95  results  phrase');
+
+const all = [];
+const rows = [];
+for (const phrase of PHRASES) {
+  const ph = eng.toPhones(phrase);
+  if (ph.oov.length) continue;
+  const opts = { k: K, limit: K, maxCostPerPhone: COST };
+  eng.pun(phrase, opts);
+  const times = [];
+  let n = 0;
+  for (let r = 0; r < REPS; r++) {
+    const t = performance.now();
+    n = eng.pun(phrase, opts).results.length;
+    times.push(performance.now() - t);
+  }
+  all.push(...times);
+  const row = { m: ph.phones.length, med: pct(times, 0.5), p95: pct(times, 0.95) };
+  rows.push(row);
+  log(`${String(row.m).padStart(3)} ${row.med.toFixed(1).padStart(7)} ${row.p95.toFixed(1).padStart(6)} ${String(n).padStart(8)}  ${phrase}`);
+}
+const short = rows.filter((r) => r.m <= 12).map((r) => r.p95);
+log(`\noverall  median ${pct(all, 0.5).toFixed(1)} ms  p95 ${pct(all, 0.95).toFixed(1)} ms  max ${Math.max(...all).toFixed(1)} ms`);
+log(`<=12 phones: p95 ${pct(short, 0.95).toFixed(1)} ms  (trip-wire: 150 ms)`);
+if (performance.memory) log(`heap after    ${(performance.memory.usedJSHeapSize / 1e6).toFixed(1)} MB used`);
+log('BENCH_DONE');
+</script>

@@ -1,0 +1,11 @@
+{
+  "name": "@punmaker/data",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "fetch": "./fetch.sh",
+    "compile": "node build/compile.mjs",
+    "all": "npm run fetch && npm run compile"
+  }
+}

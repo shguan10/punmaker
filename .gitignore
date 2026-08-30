@@ -130,3 +130,14 @@ dmypy.json
 
 # Pyre type checker
 .pyre/
+
+# punmaker
+node_modules/
+dist/
+packages/core/lexicon.bin
+# The legacy Python ignores above are unanchored, so `data/`, `build/` and
+# `lib/` swallow the whole data package. Re-include it, then drop just the
+# downloaded sources.
+!packages/data/
+!packages/data/build/
+packages/data/raw/
